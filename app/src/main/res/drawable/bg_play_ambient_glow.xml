@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://android.com">
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Halo exterior muy suave (5% opacidad) -->
     <item>
         <shape android:shape="rectangle">
