@@ -150,6 +150,24 @@ class MpvPlayerView @JvmOverloads constructor(
         return (seconds.toDouble() * 1000.0).toLong()
     }
 
+    fun setOption(name: String, value: String) {
+        mpv.setOptionString(name, value)
+    }
+
+    fun setProp(name: String, value: Any) {
+        if (initialized) mpv.prop[name] = value
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> getProp(name: String): T? {
+        if (!initialized) return null
+        return mpv.prop[name] as? T
+    }
+
+    fun command(vararg args: String) {
+        if (initialized) mpv.command(*args)
+    }
+
     /**
      * Detiene y libera MPV.
      */
