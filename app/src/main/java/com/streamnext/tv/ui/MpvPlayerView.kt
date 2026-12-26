@@ -126,29 +126,27 @@ class MpvPlayerView @JvmOverloads constructor(
         )
     }
 
-    /**
-     * Obtiene la posición actual en milisegundos.
-     */
-    fun getPositionMs(): Long {
-        if (!initialized) return 0L
 
-        val seconds = mpv.prop["time-pos"] as? Number
-            ?: return 0L
+fun getPositionMs(): Long {
+    if (!initialized) return 0L
 
-        return (seconds.toDouble() * 1000.0).toLong()
-    }
+    val seconds = runCatching {
+        mpv.prop["time-pos"] as? Double
+    }.getOrNull() ?: return 0L
 
-    /**
-     * Obtiene la duración en milisegundos.
-     */
-    fun getDurationMs(): Long {
-        if (!initialized) return 0L
+    return (seconds * 1000.0).toLong().coerceAtLeast(0L)
+}
 
-        val seconds = mpv.prop["duration"] as? Number
-            ?: return 0L
+fun getDurationMs(): Long {
+    if (!initialized) return 0L
 
-        return (seconds.toDouble() * 1000.0).toLong()
-    }
+    val seconds = runCatching {
+        mpv.prop["duration"] as? Double
+    }.getOrNull() ?: return 0L
+
+    return (seconds * 1000.0).toLong().coerceAtLeast(0L)
+}
+
 
     fun setOption(name: String, value: String) {
         mpv.setOptionString(name, value)
