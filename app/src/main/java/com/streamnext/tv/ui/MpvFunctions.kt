@@ -4,7 +4,6 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import `is`.xyz.mpv.MPV
 
 class MpvFunctions(
     private val context: Context,
@@ -23,11 +22,9 @@ class MpvFunctions(
     )
 
     private var mpvView: MpvPlayerView? = null
-    private var initialized = false
     var isActive: Boolean = false
         private set
 
-    private val panModes = arrayOf("0.0", "0.25", "0.5")
     private val panNames = arrayOf("Ajustar", "Estirar", "Zoom")
     private var resizeIndex = 0
 
@@ -42,22 +39,24 @@ class MpvFunctions(
         view.visibility = View.VISIBLE
         isActive = true
 
-        // Idiomas preferidos recordados
+        // Inicializa antes de aplicar opciones de sesión
+        view.initializePlayer()
+
         val rememberedAudio = memory.getRememberedAudio(showKey)
         if (!rememberedAudio.isNullOrBlank()) {
-            MPV.setOptionString("alang", "$rememberedAudio,es,spa,lat,en,eng")
+            view.setOption("alang", "$rememberedAudio,es,spa,lat,en,eng")
         }
         val rememberedSub = memory.getRememberedSubtitle(showKey)
         when {
-            rememberedSub == "#off" -> MPV.setOptionString("sid", "no")
-            !rememberedSub.isNullOrBlank() -> MPV.setOptionString("slang", "$rememberedSub,es,spa,lat")
+            rememberedSub == "#off" -> view.setOption("sid", "no")
+            !rememberedSub.isNullOrBlank() -> view.setOption("slang", "$rememberedSub,es,spa,lat")
         }
 
         if (startPositionMs > 0L) {
             val startSec = (startPositionMs / 1000.0).toInt()
-            MPV.setOptionString("start", "+$startSec")
+            view.setOption("start", "+$startSec")
         } else {
-            MPV.setOptionString("start", "none")
+            view.setOption("start", "none")
         }
 
         view.playStream(url, headers)
@@ -70,7 +69,6 @@ class MpvFunctions(
         val view = MpvPlayerView(context).apply {
             keepScreenOn = true
         }
-        // Insertamos debajo de los controles OSD (índice 0 del playerContainer)
         container.addView(
             view,
             0,
@@ -79,23 +77,19 @@ class MpvFunctions(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        if (!initialized) {
-            view.initialize(configDir = context.filesDir.path, cacheDir = context.cacheDir.path)
-            initialized = true
-        }
         mpvView = view
         return view
     }
 
     fun stopAndHide() {
         isActive = false
-        mpvView?.let { view ->
-            runCatching {
-                view.setPaused(true)
-                MPV.command(arrayOf("stop"))
-            }
-            view.visibility = View.GONE
+        val view = mpvView ?: return
+        try {
+            view.setPaused(true)
+            view.command("stop")
+        } catch (_: Exception) {
         }
+        view.visibility = View.GONE
     }
 
     fun release() {
@@ -103,7 +97,6 @@ class MpvFunctions(
         mpvView?.releasePlayer()
         mpvView?.let { container.removeView(it) }
         mpvView = null
-        initialized = false
     }
 
     // --- Controles de reproducción ---
@@ -144,23 +137,24 @@ class MpvFunctions(
 
     fun getDuration(): Long = mpvView?.getDurationMs() ?: 0L
 
-    fun getSpeed(): Float = (MPV.getPropertyDouble("speed") ?: 1.0).toFloat()
+    fun getSpeed(): Float = (mpvView?.getProp<Number>("speed")?.toFloat()) ?: 1.0f
 
-    // --- Ajuste de pantalla (Zoom / Estirar / Ajustar) ---
+    // --- Ajuste de pantalla ---
     fun cycleResizeMode(): String {
-        resizeIndex = (resizeIndex + 1) % panModes.size
+        val view = mpvView ?: return panNames[resizeIndex]
+        resizeIndex = (resizeIndex + 1) % panNames.size
         when (resizeIndex) {
             0 -> { // Ajustar
-                MPV.setPropertyString("panscan", "0.0")
-                MPV.setPropertyString("video-aspect-override", "-1")
+                view.setProp("panscan", 0.0)
+                view.setProp("video-aspect-override", "-1")
             }
             1 -> { // Estirar
-                MPV.setPropertyString("panscan", "0.0")
-                MPV.setPropertyString("video-aspect-override", "16:9")
+                view.setProp("panscan", 0.0)
+                view.setProp("video-aspect-override", "16:9")
             }
             2 -> { // Zoom
-                MPV.setPropertyString("video-aspect-override", "-1")
-                MPV.setPropertyString("panscan", "1.0")
+                view.setProp("video-aspect-override", "-1")
+                view.setProp("panscan", 1.0)
             }
         }
         val name = panNames[resizeIndex]
@@ -170,24 +164,25 @@ class MpvFunctions(
 
     fun currentResizeName(): String = panNames[resizeIndex]
 
-    // --- Lectura y selección de pistas (Audio / Subtítulos / Video) ---
+    // --- Pistas de Audio y Subtítulos ---
     fun getTracks(): List<MpvTrack> {
-        val count = MPV.getPropertyInt("track-list/count") ?: 0
+        val view = mpvView ?: return emptyList()
+        val count = view.getProp<Number>("track-list/count")?.toInt() ?: 0
         val list = mutableListOf<MpvTrack>()
         for (i in 0 until count) {
-            val type = MPV.getPropertyString("track-list/$i/type").orEmpty()
-            val id = MPV.getPropertyInt("track-list/$i/id") ?: continue
-            val title = MPV.getPropertyString("track-list/$i/title").orEmpty()
-            val lang = MPV.getPropertyString("track-list/$i/lang").orEmpty()
-            val codec = MPV.getPropertyString("track-list/$i/codec").orEmpty().uppercase()
-            val selected = MPV.getPropertyBoolean("track-list/$i/selected") ?: false
+            val type = view.getProp<String>("track-list/$i/type").orEmpty()
+            val id = view.getProp<Number>("track-list/$i/id")?.toInt() ?: continue
+            val title = view.getProp<String>("track-list/$i/title").orEmpty()
+            val lang = view.getProp<String>("track-list/$i/lang").orEmpty()
+            val codec = view.getProp<String>("track-list/$i/codec").orEmpty().uppercase()
+            val selected = view.getProp<Boolean>("track-list/$i/selected") ?: false
             list.add(MpvTrack(id, type, title, lang, codec, selected))
         }
         return list
     }
 
     fun selectAudioTrack(track: MpvTrack, showKey: String) {
-        MPV.setPropertyInt("aid", track.id)
+        mpvView?.setProp("aid", track.id)
         if (track.lang.isNotBlank()) {
             memory.rememberAudio(showKey, track.lang)
         }
@@ -195,26 +190,27 @@ class MpvFunctions(
 
     fun selectSubtitleTrack(track: MpvTrack?, showKey: String) {
         if (track == null) {
-            MPV.setPropertyString("sid", "no")
+            mpvView?.setProp("sid", "no")
             memory.rememberSubtitle(showKey, null, disabled = true)
         } else {
-            MPV.setPropertyInt("sid", track.id)
+            mpvView?.setProp("sid", track.id)
             memory.rememberSubtitle(showKey, track.lang.ifBlank { null }, disabled = false)
         }
     }
 
     fun addExternalSubtitle(subUrl: String) {
         if (subUrl.isNotBlank()) {
-            MPV.command(arrayOf("sub-add", subUrl, "select", "Externo"))
+            mpvView?.command("sub-add", subUrl, "select", "Externo")
         }
     }
 
-    // --- Información técnica para el menú "Info del stream" ---
+    // --- Info del stream ---
     fun getVideoSummary(): String {
-        val w = MPV.getPropertyInt("video-params/w") ?: 0
-        val h = MPV.getPropertyInt("video-params/h") ?: 0
-        val fps = MPV.getPropertyDouble("container-fps") ?: 0.0
-        val hwdec = MPV.getPropertyString("hwdec-current").orEmpty()
+        val view = mpvView ?: return "Auto"
+        val w = view.getProp<Number>("video-params/w")?.toInt() ?: 0
+        val h = view.getProp<Number>("video-params/h")?.toInt() ?: 0
+        val fps = view.getProp<Number>("container-fps")?.toDouble() ?: 0.0
+        val hwdec = view.getProp<String>("hwdec-current").orEmpty()
         if (h <= 0) return "Auto"
         val fpsStr = if (fps > 0.0) " · ${String.format("%.2f", fps)} fps" else ""
         val hwStr = if (hwdec.isNotBlank() && hwdec != "no") " ($hwdec)" else ""
