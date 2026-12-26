@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://android.com">
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 1. Deshabilitado: fundido con el panel (#202124) -->
     <item android:state_enabled="false">
         <shape android:shape="rectangle">
