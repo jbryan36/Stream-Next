@@ -158,11 +158,12 @@ class MpvPlayerView @JvmOverloads constructor(
         if (initialized) mpv.prop[name] = value
     }
 
-    @Suppress("UNCHECKED_CAST")
-    fun <T> getProp(name: String): T? {
-        if (!initialized) return null
+    inline fun <reified T> getProp(name: String): T? {
+        if (!isInitialized()) return null
         return mpv.prop[name] as? T
     }
+
+    fun isInitialized(): Boolean = initialized
 
     fun command(vararg args: String) {
         if (initialized) mpv.command(*args)
