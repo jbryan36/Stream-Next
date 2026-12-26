@@ -176,18 +176,41 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private val uiTicker = object : Runnable {
-        override fun run() {
+private val uiTicker = object : Runnable {
+    override fun run() {
+        if (mpvActive) {
+            val engine = mpvEngine
+            if (engine != null) {
+                val pos = engine.getCurrentPosition()
+                val dur = engine.getDuration()
+
+                tvUi.updateTimes(
+                    pos,
+                    dur,
+                    engine.getSpeed()
+                )
+
+                updateSkipSegmentState(pos, dur)
+            }
+        } else {
             val exo = player
             if (exo != null) {
                 val pos = exo.currentPosition
                 val dur = exo.duration
-                tvUi.updateTimes(pos, dur, exo.playbackParameters.speed)
+
+                tvUi.updateTimes(
+                    pos,
+                    dur,
+                    exo.playbackParameters.speed
+                )
+
                 updateSkipSegmentState(pos, dur)
             }
-            mainHandler.postDelayed(this, 500L)
         }
+
+        mainHandler.postDelayed(this, 500L)
     }
+}
 
     private val progressSaverTicker = object : Runnable {
         override fun run() {
@@ -312,46 +335,95 @@ setContentView(rootSplitLayout)
         loadMedia(intent, forceReload = true)
     }
 
-    private fun setupUiListeners() {
-        tvUi.btnSkip85.setOnClickListener {
+private fun setupUiListeners() {
+    tvUi.btnSkip85.setOnClickListener {
+        if (mpvActive) {
+            mpvEngine?.seekBy(85_000L)
+        } else {
             player?.let { exo ->
                 val target = (exo.currentPosition + 85_000L).coerceAtMost(
                     exo.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
                 )
                 exo.seekTo(target)
-                showOsdMessage("+01:25")
-                resetHideTimer()
             }
         }
 
-        tvUi.floatingSkipButton.setOnClickListener {
-            val seg = activeSkipSegment ?: return@setOnClickListener
-            val exo = player ?: return@setOnClickListener
-            dismissedSkipSegment = seg
-            tvUi.floatingSkipButton.visibility = View.GONE
-            val target = if (seg.endMs == C.TIME_END_OF_SOURCE) exo.duration else seg.endMs
-            if (target > 0L) {
-                exo.seekTo(target)
-                showOsdMessage(seg.kind.label)
+        showOsdMessage("+01:25")
+        resetHideTimer()
+    }
+
+    tvUi.floatingSkipButton.setOnClickListener {
+        val seg = activeSkipSegment ?: return@setOnClickListener
+
+        dismissedSkipSegment = seg
+        tvUi.floatingSkipButton.visibility = View.GONE
+
+        val duration = if (mpvActive) {
+            mpvEngine?.getDuration() ?: 0L
+        } else {
+            player?.duration ?: 0L
+        }
+
+        val target = if (seg.endMs == C.TIME_END_OF_SOURCE) {
+            duration
+        } else {
+            seg.endMs
+        }
+
+        if (target > 0L) {
+            if (mpvActive) {
+                mpvEngine?.seekTo(target)
+            } else {
+                player?.seekTo(target)
             }
-        }
 
-        tvUi.btnSettings.setOnClickListener {
-             toggleSettingsDrawer(true)
+            showOsdMessage(seg.kind.label)
         }
+    }
 
-        tvUi.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    val exo = player ?: return
-                    val dur = exo.duration
-                    if (dur > 0L) {
-                        val newPos = (dur * progress) / 1000L
-                        exo.seekTo(newPos)
-                        tvUi.updateTimes(newPos, dur, exo.playbackParameters.speed)
-                    }
-                    resetHideTimer()
+    tvUi.btnSettings.setOnClickListener {
+        toggleSettingsDrawer(true)
+    }
+
+    tvUi.seekBar.setOnSeekBarChangeListener(
+        object : SeekBar.OnSeekBarChangeListener {
+
+            override fun onProgressChanged(
+                seekBar: SeekBar?,
+                progress: Int,
+                fromUser: Boolean
+            ) {
+                if (!fromUser) return
+
+                val duration = if (mpvActive) {
+                    mpvEngine?.getDuration() ?: 0L
+                } else {
+                    player?.duration ?: 0L
                 }
+
+                if (duration > 0L) {
+                    val newPos = (duration * progress) / 1000L
+
+                    if (mpvActive) {
+                        mpvEngine?.seekTo(newPos)
+                        tvUi.updateTimes(
+                            newPos,
+                            duration,
+                            mpvEngine?.getSpeed() ?: 1.0f
+                        )
+                    } else {
+                        player?.let { exo ->
+                            exo.seekTo(newPos)
+                            tvUi.updateTimes(
+                                newPos,
+                                duration,
+                                exo.playbackParameters.speed
+                            )
+                        }
+                    }
+                }
+
+                resetHideTimer()
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {
@@ -361,8 +433,9 @@ setContentView(rootSplitLayout)
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 tvUi.setScrubbingState(false)
             }
-        })
-    }
+        }
+    )
+}
 
 private fun startMpvPlayback(
     positionMs: Long = 0L,
